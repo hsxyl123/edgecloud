@@ -1,0 +1,114 @@
+name: edge-cloud-system
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: edge-cloud-mqtt
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt_data:/mosquitto/data
+      - mqtt_logs:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/version' -C 1 -W 3 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  cloud-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cloud
+    image: edge-cloud-api:2.0
+    container_name: edge-cloud-api
+    ports:
+      - "8000:8000"
+    environment:
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      DATA_DIR: /app/data
+      DATABASE_PATH: /app/data/edge_cloud.db
+      CHROMA_PERSIST_DIR: /app/chroma_data
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      MAX_EDGE_OBJECTS: ${MAX_EDGE_OBJECTS:-8}
+      MIN_EDGE_CONFIDENCE: ${MIN_EDGE_CONFIDENCE:-0.55}
+    volumes:
+      - cloud_data:/app/data
+      - chroma_data:/app/chroma_data
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/status', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  platform-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.platform
+    image: edge-cloud-platform:2.0
+    container_name: edge-cloud-platform-api
+    command: ["python", "platform/backend/main.py"]
+    ports:
+      - "9000:9000"
+    environment:
+      CLOUD_API_URL: http://cloud-api:8000
+      PLATFORM_API_HOST: 0.0.0.0
+      PLATFORM_API_PORT: "9000"
+    depends_on:
+      cloud-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:9000/api/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  platform-ui:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.platform
+    image: edge-cloud-platform:2.0
+    container_name: edge-cloud-platform-ui
+    command:
+      - streamlit
+      - run
+      - platform/frontend/app.py
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --server.headless=true
+    ports:
+      - "8501:8501"
+    environment:
+      CLOUD_API_URL: http://cloud-api:8000
+      PLATFORM_API_URL: http://platform-api:9000
+    depends_on:
+      platform-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mqtt_data:
+  mqtt_logs:
+  cloud_data:
+  chroma_data:

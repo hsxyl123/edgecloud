@@ -1,0 +1,15 @@
+.env
+.git
+.idea
+.pytest_cache
+**/__pycache__
+**/*.pyc
+chroma_data
+data
+edge_queue
+tests
+*.pt
+*.onnx
+*.om
+*.mp4
+*.avi

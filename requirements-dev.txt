@@ -1,0 +1,4 @@
+-r cloud/requirements.txt
+-r platform/requirements.txt
+-r edge/requirements.txt
+pytest>=8.0.0

@@ -1,0 +1,6 @@
+.env
+data/
+edge_queue/
+.pytest_cache/
+**/__pycache__/
+*.pyc
